@@ -1,14 +1,16 @@
 
 # ============================================================
-# 1. IMPORT THƯ VIỆN
+# APP: BIỂU ĐỒ GIÁ ĐÓNG CỬA 3 CỔ PHIẾU VIỆT NAM
 # ============================================================
 
+# 1. IMPORT THƯ VIỆN
 import streamlit as st
 import yfinance as yf
 import pandas as pd
 import matplotlib.pyplot as plt
 
 from datetime import date
+from io import BytesIO
 
 
 # ============================================================
@@ -21,21 +23,21 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("📈 BIỂU ĐỒ GIÁ ĐÓNG CỬA CỦA 3 CỔ PHIẾU VIỆT NAM")
+st.title("📈 BIỂU ĐỒ GIÁ ĐÓNG CỬA CỔ PHIẾU VIỆT NAM")
 
 st.write(
-    "Nhập mã 3 cổ phiếu và chọn ngày bắt đầu "
-    "để xem biểu đồ giá đóng cửa."
+    "Ứng dụng theo dõi và so sánh giá đóng cửa "
+    "của tối đa 3 cổ phiếu Việt Nam."
 )
 
 st.info(
-    "Ví dụ: HPG.VN, FPT.VN, VCB.VN. "
-    "Nếu chỉ nhập HPG, ứng dụng sẽ tự thêm .VN."
+    "Nhập mã cổ phiếu như HPG, FPT, VCB "
+    "hoặc HPG.VN, FPT.VN, VCB.VN."
 )
 
 
 # ============================================================
-# 3. HÀM CHUẨN HÓA MÃ CỔ PHIẾU
+# 3. CHUẨN HÓA MÃ CỔ PHIẾU
 # ============================================================
 
 def normalize_stock(stock):
@@ -52,9 +54,10 @@ def normalize_stock(stock):
 
 
 # ============================================================
-# 4. HÀM TẢI DỮ LIỆU CỔ PHIẾU
+# 4. HÀM TẢI DỮ LIỆU YAHOO FINANCE
 # ============================================================
 
+@st.cache_data(ttl=600, show_spinner=False)
 def get_stock_data(stock, start_date):
 
     try:
@@ -63,88 +66,134 @@ def get_stock_data(stock, start_date):
 
         data = ticker.history(
             start=start_date,
-            auto_adjust=False
+            auto_adjust=False,
+            actions=False
         )
 
-        # Kiểm tra dữ liệu có trống không
         if data is None or data.empty:
-
             return None
 
-        # Kiểm tra có cột Close không
         if "Close" not in data.columns:
-
             return None
 
-        # Lấy giá đóng cửa
-        close = data["Close"]
-
-        # Chuyển dữ liệu thành số
         close = pd.to_numeric(
-            close,
+            data["Close"],
             errors="coerce"
         )
 
-        # Loại bỏ dữ liệu trống
         close = close.dropna()
 
-        # Kiểm tra sau khi loại bỏ dữ liệu trống
         if close.empty:
-
             return None
 
         return close
 
-    except Exception as e:
-
-        st.warning(
-            f"Không thể tải dữ liệu {stock}: {e}"
-        )
-
+    except Exception:
         return None
 
 
 # ============================================================
-# 5. Ô NHẬP MÃ CỔ PHIẾU
+# 5. HÀM TẠO FILE EXCEL TRONG BỘ NHỚ
 # ============================================================
+
+def create_excel(dataframe):
+
+    # Tạo bộ nhớ tạm để lưu file Excel
+    output = BytesIO()
+
+    # Sao chép dữ liệu, không thay đổi dữ liệu gốc
+    export_df = dataframe.copy()
+
+    # XỬ LÝ LỖI TIMEZONE
+    # Excel không hỗ trợ datetime có timezone
+
+    if isinstance(export_df.index, pd.DatetimeIndex):
+
+        if export_df.index.tz is not None:
+
+            export_df.index = (
+                export_df.index.tz_localize(None)
+            )
+
+    # Đặt tên cột ngày giao dịch
+    export_df.index.name = "Ngày giao dịch"
+
+    # Xuất Excel vào bộ nhớ
+    with pd.ExcelWriter(
+        output,
+        engine="openpyxl",
+        datetime_format="yyyy-mm-dd"
+    ) as writer:
+
+        export_df.to_excel(
+            writer,
+            sheet_name="Gia_dong_cua"
+        )
+
+        # Điều chỉnh độ rộng cột
+        worksheet = writer.sheets["Gia_dong_cua"]
+
+        worksheet.column_dimensions["A"].width = 20
+
+        for column in range(2, len(export_df.columns) + 2):
+
+            from openpyxl.utils import get_column_letter
+
+            letter = get_column_letter(column)
+
+            worksheet.column_dimensions[letter].width = 18
+
+    # Đưa con trỏ về đầu file
+    output.seek(0)
+
+    return output.getvalue()
+
+
+# ============================================================
+# 6. GIAO DIỆN NHẬP MÃ CỔ PHIẾU
+# ============================================================
+
+st.subheader("1. Nhập mã cổ phiếu")
 
 col1, col2, col3 = st.columns(3)
 
 with col1:
 
     stock1 = st.text_input(
-        "Nhập mã cổ phiếu thứ 1",
-        "HPG.VN"
+        "Mã cổ phiếu thứ nhất",
+        value="HPG"
     )
 
 with col2:
 
     stock2 = st.text_input(
-        "Nhập mã cổ phiếu thứ 2",
-        "FPT.VN"
+        "Mã cổ phiếu thứ hai",
+        value="FPT"
     )
 
 with col3:
 
     stock3 = st.text_input(
-        "Nhập mã cổ phiếu thứ 3",
-        "VCB.VN"
+        "Mã cổ phiếu thứ ba",
+        value="VCB"
     )
 
 
 # ============================================================
-# 6. CHỌN NGÀY BẮT ĐẦU
+# 7. CHỌN NGÀY BẮT ĐẦU
 # ============================================================
 
+st.subheader("2. Chọn thời gian")
+
 start_date = st.date_input(
-    "Chọn ngày bắt đầu",
+    "Ngày bắt đầu",
     value=date(2008, 1, 1),
     max_value=date.today()
 )
 
 
 # ============================================================
-# 7. NÚT VẼ BIỂU ĐỒ
+# 8. NÚT VẼ BIỂU ĐỒ
 # ============================================================
 
 if st.button(
@@ -153,54 +202,49 @@ if st.button(
     use_container_width=True
 ):
 
-    # Chuẩn hóa mã cổ phiếu
+    # --------------------------------------------------------
+    # 8.1. KIỂM TRA ĐẦU VÀO
+    # --------------------------------------------------------
+
     stocks = [
         normalize_stock(stock1),
         normalize_stock(stock2),
         normalize_stock(stock3)
     ]
 
-    # Loại bỏ ô nhập trống
     stocks = [
         stock for stock in stocks
         if stock
     ]
 
-    # Kiểm tra dữ liệu đầu vào
     if not stocks:
 
         st.error("Vui lòng nhập ít nhất một mã cổ phiếu.")
 
         st.stop()
 
-    # Kiểm tra mã trùng lặp
     if len(stocks) != len(set(stocks)):
 
-        st.error("Bạn đã nhập mã cổ phiếu trùng nhau.")
+        st.error("Bạn đã nhập mã cổ phiếu bị trùng.")
 
         st.stop()
 
-    # Kiểm tra ngày bắt đầu
-    if start_date > date.today():
+    # --------------------------------------------------------
+    # 8.2. TẢI DỮ LIỆU
+    # --------------------------------------------------------
 
-        st.error("Ngày bắt đầu không được lớn hơn ngày hiện tại.")
-
-        st.stop()
-
-    # ========================================================
-    # 8. TẢI DỮ LIỆU TỪ YAHOO FINANCE
-    # ========================================================
+    st.subheader("3. Đang tải dữ liệu cổ phiếu")
 
     close_prices = {}
 
     progress = st.progress(0)
 
-    status = st.empty()
+    status_text = st.empty()
 
     for i, stock in enumerate(stocks):
 
-        status.write(
-            f"Đang tải dữ liệu: {stock}..."
+        status_text.write(
+            f"Đang tải dữ liệu {stock}..."
         )
 
         data = get_stock_data(
@@ -216,24 +260,24 @@ if st.button(
             (i + 1) / len(stocks)
         )
 
-    status.empty()
-
     progress.empty()
 
-    # ========================================================
-    # 9. KIỂM TRA DỮ LIỆU SAU KHI TẢI
-    # ========================================================
+    status_text.empty()
+
+    # --------------------------------------------------------
+    # 8.3. KIỂM TRA DỮ LIỆU
+    # --------------------------------------------------------
 
     if not close_prices:
 
         st.error(
-            "Không tải được dữ liệu của bất kỳ mã cổ phiếu nào. "
-            "Hãy kiểm tra mã chứng khoán hoặc thử lại."
+            "Không tải được dữ liệu cổ phiếu. "
+            "Vui lòng kiểm tra mã cổ phiếu, ngày bắt đầu "
+            "hoặc thử lại sau."
         )
 
         st.stop()
 
-    # Thông báo mã không tải được
     failed_stocks = [
         stock for stock in stocks
         if stock not in close_prices
@@ -242,13 +286,17 @@ if st.button(
     if failed_stocks:
 
         st.warning(
-            "Không có dữ liệu cho: "
+            "Không tải được dữ liệu: "
             + ", ".join(failed_stocks)
         )
 
-    # ========================================================
-    # 10. GỘP DỮ LIỆU GIÁ ĐÓNG CỬA
-    # ========================================================
+    st.success(
+        f"Đã tải thành công {len(close_prices)} mã cổ phiếu."
+    )
+
+    # --------------------------------------------------------
+    # 8.4. GỘP DỮ LIỆU
+    # --------------------------------------------------------
 
     close_df = pd.concat(
         close_prices,
@@ -257,13 +305,16 @@ if st.button(
 
     close_df.columns.name = "Mã cổ phiếu"
 
-    # ========================================================
-    # 11. VẼ BIỂU ĐỒ
-    # ========================================================
+    close_df.index.name = "Ngày giao dịch"
 
-    st.subheader(
-        "Biểu đồ giá đóng cửa các cổ phiếu"
-    )
+    # Sắp xếp ngày giao dịch
+    close_df = close_df.sort_index()
+
+    # --------------------------------------------------------
+    # 8.5. VẼ BIỂU ĐỒ
+    # --------------------------------------------------------
+
+    st.subheader("4. BIỂU ĐỒ GIÁ ĐÓNG CỬA")
 
     fig, ax = plt.subplots(
         figsize=(14, 7)
@@ -279,7 +330,7 @@ if st.button(
                 series.index,
                 series.values,
                 label=stock,
-                linewidth=1.5
+                linewidth=1.6
             )
 
     ax.set_title(
@@ -317,49 +368,57 @@ if st.button(
 
     plt.close(fig)
 
-    # ========================================================
-    # 12. GIÁ ĐÓNG CỬA MỚI NHẤT
-    # ========================================================
+    # --------------------------------------------------------
+    # 8.6. GIÁ ĐÓNG CỬA MỚI NHẤT
+    # --------------------------------------------------------
 
     st.subheader(
-        "💰 GIÁ ĐÓNG CỬA CỦA NGÀY GIAO DỊCH GẦN NHẤT"
+        "5. GIÁ ĐÓNG CỬA NGÀY GIAO DỊCH GẦN NHẤT"
     )
 
     latest_data = []
 
-    for stock in close_df.columns:
+    cols = st.columns(len(close_df.columns))
 
-        # Lấy dữ liệu hợp lệ
+    for i, stock in enumerate(close_df.columns):
+
         series = close_df[stock].dropna()
 
-        # KIỂM TRA TRƯỚC KHI SỬ DỤNG ILOC[-1]
-        if not series.empty:
+        # Kiểm tra dữ liệu trước khi lấy phần tử cuối
+        if series.empty:
+            continue
 
-            latest_price = series.iloc[-1]
+        latest_price = float(series.iloc[-1])
 
-            latest_date = series.index[-1]
+        latest_date = series.index[-1]
 
-            latest_data.append({
+        latest_data.append({
 
-                "Mã cổ phiếu": stock,
+            "Mã cổ phiếu": stock,
 
-                "Ngày giao dịch": str(
-                    latest_date.date()
-                ),
+            "Ngày giao dịch": str(latest_date.date()),
 
-                "Giá đóng cửa (VND)": round(
-                    float(latest_price), 2
-                )
-
-            })
-
-        else:
-
-            st.warning(
-                f"{stock}: Không có giá đóng cửa hợp lệ."
+            "Giá đóng cửa (VND)": round(
+                latest_price, 2
             )
 
-    # Hiển thị bảng giá
+        })
+
+        with cols[i]:
+
+            st.metric(
+                label=stock,
+                value=f"{latest_price:,.0f} VND"
+            )
+
+            st.caption(
+                f"Ngày: {latest_date.date()}"
+            )
+
+    # --------------------------------------------------------
+    # 8.7. BẢNG GIÁ MỚI NHẤT
+    # --------------------------------------------------------
+
     if latest_data:
 
         latest_df = pd.DataFrame(
@@ -372,12 +431,12 @@ if st.button(
             hide_index=True
         )
 
-    # ========================================================
-    # 13. HIỂN THỊ DỮ LIỆU LỊCH SỬ
-    # ========================================================
+    # --------------------------------------------------------
+    # 8.8. BẢNG DỮ LIỆU LỊCH SỬ
+    # --------------------------------------------------------
 
     st.subheader(
-        "📋 BẢNG DỮ LIỆU GIÁ ĐÓNG CỬA LỊCH SỬ"
+        "6. BẢNG DỮ LIỆU GIÁ ĐÓNG CỬA LỊCH SỬ"
     )
 
     st.dataframe(
@@ -385,22 +444,37 @@ if st.button(
         use_container_width=True
     )
 
-    # ========================================================
-    # 14. TẢI FILE EXCEL
-    # ========================================================
+    # --------------------------------------------------------
+    # 8.9. XUẤT FILE EXCEL
+    # --------------------------------------------------------
 
-    excel_data = close_df.to_excel(
-        None,
-        engine="openpyxl"
+    st.subheader(
+        "7. TẢI DỮ LIỆU VỀ MÁY"
     )
 
-    st.download_button(
-        label="📥 Tải dữ liệu giá cổ phiếu Excel",
-        data=excel_data,
-        file_name="gia_dong_cua_co_phieu.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
+    try:
+
+        excel_data = create_excel(
+            close_df
+        )
+
+        st.download_button(
+            label="📥 TẢI FILE EXCEL",
+            data=excel_data,
+            file_name="gia_dong_cua_co_phieu.xlsx",
+            mime=(
+                "application/vnd.openxmlformats-officedocument."
+                "spreadsheetml.sheet"
+            ),
+            use_container_width=True
+        )
+
+    except Exception as e:
+
+        st.error(
+            f"Không thể tạo file Excel: {str(e)}"
+        )
 
     st.success(
-        "Đã hoàn thành tải dữ liệu và vẽ biểu đồ!"
+        "Đã hoàn thành xử lý dữ liệu!"
     )
